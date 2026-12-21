@@ -152,9 +152,37 @@ export class ApiError extends Error {
   }
 }
 
+// VITE_STATIC_DEMO=1 builds a backend-free demo: reads come from src/demo/<persona>.json
+// (record them with scripts/capture-demo.mjs), writes are refused. ponytail: data is frozen at capture time, re-run the script to refresh.
+export const STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === '1'
+const SNAPSHOTS = import.meta.glob<Record<string, unknown>>('../demo/*.json', { import: 'default' })
+const PERSONA_KEY = 'coinvoy-demo-persona'
+export const staticDemoError = () => new ApiError(403, 'static_demo', 'Ini demo sahaja: perubahan tidak disimpan.', "This is a view-only demo: changes aren't saved.")
+
+async function staticApi<T>(path: string, method: string): Promise<T> {
+  const url = new URL(path, location.origin)
+  if (url.pathname === '/api/auth/demo') {
+    localStorage.setItem(PERSONA_KEY, url.searchParams.get('persona') ?? 'faiz')
+    return undefined as T
+  }
+  if (url.pathname === '/api/auth/logout') {
+    localStorage.removeItem(PERSONA_KEY)
+    return undefined as T
+  }
+  if (method !== 'GET') throw staticDemoError()
+  const persona = localStorage.getItem(PERSONA_KEY)
+  if (!persona && url.pathname === '/api/auth/me') throw new ApiError(401, 'unauthorized', 'Sila log masuk.', 'Please sign in.')
+  const load = SNAPSHOTS[`../demo/${persona ?? 'faiz'}.json`] ?? SNAPSHOTS['../demo/faiz.json']
+  const data = (await load?.())?.[url.pathname + url.search]
+  if (data === undefined) throw new ApiError(404, 'not_found', 'Tiada dalam demo ini.', "Not available in this demo.")
+  return data as T
+}
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
+  const method = init.method ?? (init.body || init.form ? 'POST' : 'GET')
+  if (STATIC_DEMO) return staticApi<T>(path, method)
   const res = await fetch(path, {
-    method: init.method ?? (init.body || init.form ? 'POST' : 'GET'),
+    method,
     credentials: 'include',
     headers: init.body ? { 'Content-Type': 'application/json' } : undefined,
     body: init.form ?? (init.body ? JSON.stringify(init.body) : undefined),

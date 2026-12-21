@@ -2,7 +2,7 @@
 // there when you come back. The server saves the answer either way.
 import type { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
-import { ApiError, type Message } from './api'
+import { ApiError, type Message, STATIC_DEMO, staticDemoError } from './api'
 
 // pending: the message being answered. failed: the last one that didn't get an answer, for "Try again".
 type State = { pending: string | null; text: string; error: unknown; failed: string | null }
@@ -28,6 +28,7 @@ export async function sendTanya(message: string, lang: 'ms' | 'en', queryClient:
   if (state.pending) return
   set({ pending: message, text: '', error: null, failed: null })
   try {
+    if (STATIC_DEMO) throw staticDemoError()
     const res = await fetch('/api/tanya/messages?stream=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, lang }) })
     if (!res.ok || !res.body) throw toError((await res.json().catch(() => null))?.error, res.status)
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
